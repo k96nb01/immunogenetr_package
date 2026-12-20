@@ -1,6 +1,6 @@
 # immunogenetr (development version)
 
-* `HLA_columns_to_GLstring()` can now retain `/`-delimited allele ambiguity by setting `take_first_allele = "keep"`. Every allele in the ambiguity list is cleaned and receives its own locus prefix; the other GL String delimiters remain invalid within an input cell (#45).
+* `HLA_columns_to_GLstring()` can now retain `/`-delimited allele ambiguity by setting `take_first_allele = "keep"`. Every valid alternative is cleaned and receives its effective locus prefix before nomenclature processing; invalid alternatives raise an error rather than being silently dropped, duplicate alternatives are preserved, and missing placeholders containing `/` remain missing values. DR51/52/53 broad specificities remain serologic inside retained lists when molecular nomenclature is requested, rather than being dropped or converted to invented `XX` alleles. `HLA_validate()` accepts the same opt-in mode. Other GL String delimiters remain invalid within an input cell (#45).
 
 * Documentation: `across()` examples now pass functions directly when no extra arguments are needed and use base R anonymous functions otherwise. Internal `across()` and `rename_with()` calls follow the same convention. Function behavior is unchanged (#55).
 

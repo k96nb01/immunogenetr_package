@@ -37,14 +37,19 @@ to that nomenclature, or a named vector to set it per locus, e.g.
 molecular or serologic spelling of a locus (`"HLA-C"` and `"HLA-Cw"` are
 equivalent). Relabeling is structural only: `"ser"` strips any asterisk and
 uses the serologic locus name; `"mol"` uses the molecular locus name. No
-cross-nomenclature allele translation is performed.}
+cross-nomenclature allele translation is performed. Consequently, a
+DR51/52/53 broad specificity retained in an ambiguity list stays serologic
+even when `"mol"` is requested; converting it to a molecular allele would
+require inventing an `XX` placeholder.}
 
 \item{take_first_allele}{A logical value or `"keep"`. If TRUE (the
 default), a cell containing GL String delimiters (`"^"`, `"|"`, `"+"`,
 `"~"`, `"/"` or `"?"`) is silently reduced to its first allele. If FALSE,
 such cells raise an error. If `"keep"`, `/`-delimited allele ambiguity is
-retained and every allele is cleaned and prefixed independently; cells
-containing any other GL String delimiter still raise an error.}
+retained and every allele is cleaned and prefixed independently. Invalid
+alternatives raise an error instead of being silently dropped, while
+duplicate alternatives are preserved. Cells containing any other GL String
+delimiter still raise an error.}
 }
 \value{
 A list of GL Strings in the order of the original data frame.

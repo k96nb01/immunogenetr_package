@@ -11,15 +11,17 @@
 #' delimiters ("^", "|", "+", "~", "/" or "?"), only the first allele is retained
 #' (the historical behavior, controlled by `take_first_allele`); set
 #' `take_first_allele = FALSE` to treat such values as malformed input and get
-#' an error instead. Use the GL String functions (e.g. `GLstring_expand_longer`)
-#' to work with multi-allele values.
+#' an error instead. Setting `take_first_allele = "keep"` cleans every member
+#' of a `/`-delimited allele-ambiguity list and retains the list. A partially
+#' valid list raises an error rather than silently dropping an alternative.
 #'
 #'
 #' @param data A string containing an HLA allele.
-#' @param take_first_allele A logical value. If TRUE (the default), a value
-#' containing GL String delimiters is silently reduced to its first allele.
-#' If FALSE, such values raise an error instead, for callers that want
-#' malformed multi-allele input caught rather than truncated.
+#' @param take_first_allele A logical value or `"keep"`. If TRUE (the
+#' default), a value containing GL String delimiters is silently reduced to its
+#' first allele. If FALSE, such values raise an error. If `"keep"`, every
+#' member of a `/`-delimited allele-ambiguity list is cleaned and retained;
+#' other GL String delimiters and partially valid lists raise an error.
 #'
 #' @return A string with a valid HLA allele or NA if no valid allele was present.
 #'
@@ -56,20 +58,91 @@
 #' @importFrom stringr str_extract
 
 HLA_validate <- function(data, take_first_allele = TRUE) {
-  check_logical_flag(take_first_allele, "take_first_allele")
+  keep_ambiguity <- is.character(take_first_allele) &&
+    length(take_first_allele) == 1L &&
+    !is.na(take_first_allele) &&
+    take_first_allele == "keep"
+  if (!keep_ambiguity &&
+      !(is.logical(take_first_allele) &&
+        length(take_first_allele) == 1L &&
+        !is.na(take_first_allele))) {
+    cli_abort("{.arg take_first_allele} must be {.val TRUE}, {.val FALSE}, or {.val keep}.")
+  }
+
+  data_chr <- as.character(data)
 
   # The function cleans one allele per value: str_extract below keeps only the
   # first allele of a multi-allele value. take_first_allele = TRUE preserves
   # that historical behavior; FALSE turns it into an error for callers that
   # want malformed input caught rather than truncated.
-  if (!take_first_allele) {
-    gl_input <- !is.na(data) & str_detect(as.character(data), "[\\^\\|\\+\\~/\\?]")
+  if (identical(take_first_allele, FALSE)) {
+    gl_input <- !is.na(data_chr) & str_detect(data_chr, "[\\^\\|\\+\\~/\\?]")
     if (any(gl_input)) {
-      cli_abort("{sum(gl_input)} value{?s} passed to {.fn HLA_validate} contain{?s/} GL String delimiters (e.g. {.val {as.character(data)[gl_input][1]}}), but each value must hold a single allele when {.arg take_first_allele} is FALSE. Use the GL String functions (e.g. {.fn GLstring_expand_longer}) to work with multi-allele values.")
+      cli_abort("{sum(gl_input)} value{?s} passed to {.fn HLA_validate} contain{?s/} GL String delimiters (e.g. {.val {data_chr[gl_input][1]}}), but each value must hold a single allele when {.arg take_first_allele} is FALSE. Use the GL String functions (e.g. {.fn GLstring_expand_longer}) to work with multi-allele values.")
     }
   }
 
-  data |>
-    str_extract("(HLA-)?([:alnum:]*)(\\*)?[:digit:]{1,}:?[:digit:]*:?[:digit:]*:?[:digit:]*([GPLSCAQNgplscaqn](?!.))*") |>
-    as.character()
+  allele_pattern <- "(HLA-)?([:alnum:]*)(\\*)?[:digit:]{1,}:?[:digit:]*:?[:digit:]*:?[:digit:]*([GPLSCAQNgplscaqn](?!.))*"
+
+  if (!keep_ambiguity) {
+    return(as.character(str_extract(data_chr, allele_pattern)))
+  }
+
+  other_gl_input <- !is.na(data_chr) & str_detect(data_chr, "[\\^\\|\\+\\~\\?]")
+  if (any(other_gl_input)) {
+    cli_abort("{sum(other_gl_input)} value{?s} passed to {.fn HLA_validate} contain{?s/} GL String delimiters other than {.val /} (e.g. {.val {data_chr[other_gl_input][1]}}). Only allele ambiguity separated by {.val /} can be retained when {.arg take_first_allele} is {.val keep}.")
+  }
+
+  slash_input <- !is.na(data_chr) & grepl("/", data_chr, fixed = TRUE)
+  malformed_slash <- slash_input &
+    (startsWith(data_chr, "/") | endsWith(data_chr, "/") | grepl("//", data_chr, fixed = TRUE))
+  if (any(malformed_slash)) {
+    cli_abort("Allele-ambiguity value {.val {data_chr[malformed_slash][1]}} contains an empty alternative. Every allele separated by {.val /} must be non-empty.")
+  }
+
+  # The common no-ambiguity path stays identical to the historical vectorised
+  # extraction and avoids allocating a list for every value.
+  if (!any(slash_input)) {
+    return(as.character(str_extract(data_chr, allele_pattern)))
+  }
+
+  parts <- strsplit(data_chr, "/", fixed = TRUE)
+  part_count <- lengths(parts)
+  cell_idx <- rep.int(seq_along(data_chr), part_count)
+  part_raw <- unlist(parts, use.names = FALSE)
+  part_valid <- as.character(str_extract(part_raw, allele_pattern))
+
+  # A dangling colon is the known failure shape for malformed molecular fields
+  # (issue #65). Keep mode rejects it so that bug cannot insert a malformed
+  # member into a list; single-value behavior remains for the separate issue.
+  part_valid[!is.na(part_valid) & endsWith(part_valid, ":")] <- NA_character_
+
+  valid_count <- tabulate(cell_idx[!is.na(part_valid)], nbins = length(data_chr))
+  missing_part <- tolower(trimws(part_raw)) %in% c("blank", "-", "na")
+  missing_count <- tabulate(cell_idx[missing_part], nbins = length(data_chr))
+  missing_slash <- slash_input &
+    (tolower(trimws(data_chr)) == "n/a" | missing_count == part_count)
+  partially_valid <- slash_input & valid_count > 0L & valid_count < part_count
+  if (any(partially_valid)) {
+    cli_abort("Allele-ambiguity value {.val {data_chr[partially_valid][1]}} contains an invalid alternative. Every allele separated by {.val /} must be valid when {.arg take_first_allele} is {.val keep}.")
+  }
+  wholly_invalid <- slash_input & valid_count == 0L & !missing_slash
+  if (any(wholly_invalid)) {
+    cli_abort("Allele-ambiguity value {.val {data_chr[wholly_invalid][1]}} contains no valid alternatives. Every allele separated by {.val /} must be valid when {.arg take_first_allele} is {.val keep}.")
+  }
+
+  # Recognized all-missing slash values (for example "N/A" or "blank/blank")
+  # are placeholders, not ambiguity lists. Preserve the historical NA result.
+  out <- as.character(str_extract(data_chr, allele_pattern))
+  valid_cells <- which(slash_input & valid_count == part_count)
+  if (length(valid_cells) > 0L) {
+    keep_part <- cell_idx %in% valid_cells
+    out[valid_cells] <- unname(tapply(
+      part_valid[keep_part],
+      cell_idx[keep_part],
+      paste,
+      collapse = "/"
+    ))
+  }
+  out
 }

@@ -35,7 +35,45 @@ test_that("HLA_validate handles multi-allele values per take_first_allele", {
   )
   # Single-allele values, including NA, pass the strict check.
   expect_silent(HLA_validate(c("A*02:01", "B27", NA), take_first_allele = FALSE))
-  expect_error(HLA_validate("A*02:01", take_first_allele = "yes"), "TRUE.*or.*FALSE")
+  expect_error(HLA_validate("A*02:01", take_first_allele = "yes"), "keep")
+})
+
+test_that("HLA_validate keeps only complete valid slash ambiguity", {
+  expect_equal(
+    HLA_validate(
+      c("A*01:01/A*01:02", "HLA-A*02:01 / A*02:05", NA),
+      take_first_allele = "keep"
+    ),
+    c("A*01:01/A*01:02", "HLA-A*02:01/A*02:05", NA)
+  )
+  expect_equal(
+    HLA_validate(c("N/A", "blank/blank"), take_first_allele = "keep"),
+    c(NA_character_, NA_character_)
+  )
+  for (value in c(
+    "A*01:01/NNNN",
+    "NNNN/A*01:01",
+    "A*01:01/blank",
+    "A*01:XX/A*02:01"
+  )) {
+    expect_error(
+      HLA_validate(value, take_first_allele = "keep"),
+      "invalid alternative"
+    )
+  }
+  expect_error(
+    HLA_validate("NNNN/NNNN", take_first_allele = "keep"),
+    "no valid alternatives"
+  )
+  for (delimiter in c("^", "|", "+", "~", "?")) {
+    expect_error(
+      HLA_validate(
+        paste0("A*01:01", delimiter, "A*02:01"),
+        take_first_allele = "keep"
+      ),
+      "other than.*[/]"
+    )
+  }
 })
 
 test_that("HLA_validate is vectorized and pins NA, empty, and field-limit behavior", {
