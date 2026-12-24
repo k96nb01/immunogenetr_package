@@ -62,7 +62,8 @@ test_that("HLA_validate keeps only complete valid slash ambiguity", {
     "A*01::02/A*02:01",
     "A*01:01:01:01:99/A*02:01",
     "A*01:01A*02:02/A*03:01",
-    "A**01:01/A*02:01"
+    "A**01:01/A*02:01",
+    "01A*02:01/A*03:01"
   )) {
     expect_error(
       HLA_validate(value, take_first_allele = "keep"),
@@ -97,6 +98,9 @@ test_that("keep trims whitespace and cleans suffixes without truncating allele f
     HLA_validate(c(ordinary, "A*01:01/A*01:02"), take_first_allele = "keep"),
     c(HLA_validate(ordinary), "A*01:01/A*01:02")
   )
+  aliases <- c("1*15:01/1*15:02", "3*01:01/DRB3*01:02", "4*01:01/5*01:01")
+  expect_identical(HLA_validate(aliases, take_first_allele = "keep"), aliases)
+  expect_identical(HLA_validate("01A*02:01/A*03:01"), "01A*02:01")
 })
 
 test_that("HLA_validate is vectorized and pins NA, empty, and field-limit behavior", {

@@ -51,7 +51,8 @@ such cells raise an error. If `"keep"`, `/`-delimited allele ambiguity is
 retained and every allele is trimmed, cleaned and prefixed independently.
 Invalid alternatives raise an error with the row and column, while duplicate
 alternatives are preserved. A list mixing bare colon-delimited allele
-fields with a digit-only alternative is rejected as ambiguous shorthand.
+fields with a single field written as digits and an optional allele
+suffix is rejected as ambiguous shorthand.
 A grouped DRB345 column requires alternatives that identify a specific
 locus, such as a DR51/52/53 broad specificity or a written DRB3/4/5 allele.
 Cells containing any other GL String delimiter still raise an error.}

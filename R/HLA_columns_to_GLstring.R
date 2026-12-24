@@ -39,7 +39,8 @@
 #' retained and every allele is trimmed, cleaned and prefixed independently.
 #' Invalid alternatives raise an error with the row and column, while duplicate
 #' alternatives are preserved. A list mixing bare colon-delimited allele
-#' fields with a digit-only alternative is rejected as ambiguous shorthand.
+#' fields with a single field written as digits and an optional allele
+#' suffix is rejected as ambiguous shorthand.
 #' A grouped DRB345 column requires alternatives that identify a specific
 #' locus, such as a DR51/52/53 broad specificity or a written DRB3/4/5 allele.
 #' Cells containing any other GL String delimiter still raise an error.
@@ -331,18 +332,19 @@ HLA_columns_to_GLstring <- function(data, HLA_typing_columns, prefix_to_remove =
     explicit_token[serologic_token] <- sub("[^[:alpha:]].*$", "", stripped[serologic_token])
     has_explicit_token <- !is.na(explicit_token) & nzchar(explicit_token)
 
-    # A digit-only alternative next to a multi-field allele can be shorthand
-    # even when both rely on the column locus (02:01/05). Accept complete bare
-    # alternatives of the same form (02:01/02:05 or 01/02).
+    # A bare single field next to a multi-field allele can be shorthand
+    # whether or not validation retained a suffix (02:01/05 or 02:01/05N).
+    # Accept complete bare alternatives of the same form (02:01/02:05 or 01/02).
     member_cells <- cell_idx[members]
     explicit_molecular_cells <- unique(member_cells[has_star & has_explicit_token])
     bare_members <- which(!has_explicit_token)
     bare_values <- stripped[bare_members]
     bare_cells <- member_cells[bare_members]
     bare_multifield_cells <- unique(bare_cells[grepl(":", bare_values, fixed = TRUE)])
+    bare_single_field <- grepl("^[[:digit:]]+[[:alpha:]]?$", bare_values)
     ambiguous_shorthand <-
       (grepl("^[[:digit:]]", bare_values) & bare_cells %in% explicit_molecular_cells) |
-      (grepl("^[[:digit:]]+$", bare_values) & bare_cells %in% bare_multifield_cells)
+      (bare_single_field & bare_cells %in% bare_multifield_cells)
     if (any(ambiguous_shorthand)) {
       bad_member <- members[bare_members[which(ambiguous_shorthand)[1L]]]
       bad_cell <- cell_idx[bad_member]

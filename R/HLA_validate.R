@@ -124,10 +124,13 @@ HLA_validate <- function(data, take_first_allele = TRUE) {
 
   # Match a complete member with up to four nonempty fields. A recognized
   # suffix is retained; an alphabetic annotation such as "novel" is cleaned.
+  # Before an asterisk, a locus can be a name with optional trailing digits,
+  # a single-digit shorthand such as "3", or empty for forms such as "*17".
   # Anchoring both ends prevents extraction from hiding malformed fields or
   # another allele within the same member.
   retained_pattern <- paste0(
-    "^(?:HLA-)?(?:[[:alnum:]]*\\*|[[:alpha:]]*)[[:digit:]]+",
+    "^(?:HLA-)?(?:(?:[[:alpha:]]+[[:digit:]]*|[[:digit:]])?\\*|[[:alpha:]]*)",
+    "[[:digit:]]+",
     "(?::[[:digit:]]+){0,3}(?:[GPLSCAQNgplscaqn]$|(?=[[:space:]]*[[:alpha:]]+$|$))"
   )
   part_name <- sub("^HLA-", "HLA-", part_raw, ignore.case = TRUE)

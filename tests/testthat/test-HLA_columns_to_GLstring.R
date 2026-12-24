@@ -825,6 +825,13 @@ test_that("keep rejects ambiguous field-level shorthand", {
       "unsupported allele shorthand"
     )
   }
+  for (value in c("02:01/05N", "05q/02:01", "02:01/05P", "02:01/05G")) {
+    df <- data.frame(A1 = c("01/02", value))
+    expect_error(
+      HLA_columns_to_GLstring(df, A1, take_first_allele = "keep"),
+      "row 2, column .A1.*unsupported allele shorthand"
+    )
+  }
   expect_error(
     HLA_columns_to_GLstring(
       data.frame(A1 = "A*02:01/02:05"), A1, take_first_allele = "keep"
@@ -842,6 +849,13 @@ test_that("keep rejects ambiguous field-level shorthand", {
       "HLA-A*01/HLA-A*02+HLA-A*03:01",
       "HLA-A*03:01"
     )
+  )
+  expect_identical(
+    HLA_columns_to_GLstring(
+      data.frame(A1 = c("02:01N/02:05Q", "01N/02Q", "A*02:01/A*05N")),
+      A1, take_first_allele = "keep"
+    ),
+    c("HLA-A*02:01N/HLA-A*02:05Q", "HLA-A*01N/HLA-A*02Q", "HLA-A*02:01/HLA-A*05N")
   )
 })
 
