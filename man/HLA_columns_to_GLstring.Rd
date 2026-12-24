@@ -33,23 +33,25 @@ if it contains a colon, starts with a zero, contains a non-leading asterisk, or
 sits in a DQA1/DPA1/DPB1 column (a bare leading asterisk such as `"*17"` is
 treated as serologic). Supply `"mol"` or `"ser"` to force every selected locus
 to that nomenclature, or a named vector to set it per locus, e.g.
-`c("HLA-Cw" = "ser", "HLA-DRB1" = "mol")`. Keys may be given in either the
-molecular or serologic spelling of a locus (`"HLA-C"` and `"HLA-Cw"` are
-equivalent). Relabeling is structural only: `"ser"` strips any asterisk and
-uses the serologic locus name; `"mol"` uses the molecular locus name. No
-cross-nomenclature allele translation is performed. Consequently, a
-DR51/52/53 broad specificity retained in an ambiguity list stays serologic
-even when `"mol"` is requested; converting it to a molecular allele would
-require inventing an `XX` placeholder.}
+`c("HLA-Cw" = "ser", "HLA-DRB1" = "mol")`. Keys such as `"HLA-C"` and
+`"HLA-Cw"` are equivalent. Use `"HLA-DQA1"`, `"HLA-DPA1"`, and
+`"HLA-DPB1"` as keys for those loci. Relabeling is structural only:
+`"ser"` strips any asterisk and uses the serologic locus name. `"mol"`
+uses the molecular locus name. No
+cross-nomenclature allele translation is performed. A retained ambiguity
+list containing a DR51/52/53 broad specificity raises an error if molecular
+nomenclature is forced for its resolved locus. Leave `nomenclature` unset
+for that locus to retain the broad specificity in serologic form.}
 
 \item{take_first_allele}{A logical value or `"keep"`. If TRUE (the
 default), a cell containing GL String delimiters (`"^"`, `"|"`, `"+"`,
 `"~"`, `"/"` or `"?"`) is silently reduced to its first allele. If FALSE,
 such cells raise an error. If `"keep"`, `/`-delimited allele ambiguity is
 retained and every allele is cleaned and prefixed independently. Invalid
-alternatives raise an error instead of being silently dropped, while
-duplicate alternatives are preserved. Cells containing any other GL String
-delimiter still raise an error.}
+alternatives raise an error with the row and column, while duplicate
+alternatives are preserved. A list mixing bare colon-delimited allele
+fields with a digit-only alternative is rejected as ambiguous shorthand.
+Cells containing any other GL String delimiter still raise an error.}
 }
 \value{
 A list of GL Strings in the order of the original data frame.

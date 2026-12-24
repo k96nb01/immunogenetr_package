@@ -425,9 +425,9 @@ test_that("take_first_allele = keep retains slash allele ambiguity", {
       )),
       A1,
       nomenclature = c(
-        "HLA-DQA" = "ser",
-        "HLA-DPA" = "ser",
-        "HLA-DPB" = "ser"
+        "HLA-DQA1" = "ser",
+        "HLA-DPA1" = "ser",
+        "HLA-DPB1" = "ser"
       ),
       take_first_allele = "keep"
     ),
@@ -435,27 +435,6 @@ test_that("take_first_allele = keep retains slash allele ambiguity", {
       "HLA-DQA01:01/HLA-DQA02:01",
       "HLA-DPA01:03/HLA-DPA02:01",
       "HLA-DPB04:01/HLA-DPB05:01"
-    )
-  )
-  expect_equal(
-    HLA_columns_to_GLstring(
-      data.frame(DR1 = c(
-        "DR51/DRB5*01:01",
-        "DR52/DRB3*01:01",
-        "DR53/DRB4*01:03"
-      )),
-      DR1,
-      nomenclature = c(
-        "HLA-DRB5" = "mol",
-        "HLA-DRB3" = "mol",
-        "HLA-DRB4" = "mol"
-      ),
-      take_first_allele = "keep"
-    ),
-    c(
-      "HLA-DR51/HLA-DRB5*01:01",
-      "HLA-DR52/HLA-DRB3*01:01",
-      "HLA-DR53/HLA-DRB4*01:03"
     )
   )
   expect_equal(
@@ -545,15 +524,6 @@ test_that("take_first_allele = keep retains slash allele ambiguity", {
       take_first_allele = "keep"
     ),
     "HLA-DR52/HLA-DRB3*01:01+HLA-DRB3*02:02"
-  )
-  expect_equal(
-    HLA_columns_to_GLstring(
-      data.frame(DRB1_1 = "DR52/DRB3*01:01"),
-      DRB1_1,
-      nomenclature = "mol",
-      take_first_allele = "keep"
-    ),
-    "HLA-DR52/HLA-DRB3*01:01"
   )
   ordinary_dr <- data.frame(
     DR1 = "7",
@@ -779,20 +749,129 @@ test_that("keep never silently drops an invalid alternative", {
   }
 })
 
+test_that("keep reports the original row and column for validation errors", {
+  for (value in c("A*01:01/NNNN", "NNNN/NNNN", "A*01:01/")) {
+    df <- data.frame(A1 = c("A*01:01/A*01:02", NA), A2 = c(value, value))
+    expect_error(
+      HLA_columns_to_GLstring(df, A1:A2, take_first_allele = "keep"),
+      "row 1, column .A2"
+    )
+  }
+  expect_error(
+    HLA_columns_to_GLstring(
+      data.frame(A1 = c("A*01:01", "A*01:01/NNNN")),
+      A1,
+      take_first_allele = "keep"
+    ),
+    "row 2, column .A1"
+  )
+})
+
 test_that("keep rejects ambiguous field-level shorthand", {
-  for (value in c("A*02:01/05", "A*02:01/5")) {
+  for (value in c("A*02:01/05", "A*02:01/5", "02:01/05", "02:01/5", "05/02:01")) {
     expect_error(
       HLA_columns_to_GLstring(data.frame(A1 = value), A1, take_first_allele = "keep"),
       "unsupported allele shorthand"
     )
   }
+  expect_error(
+    HLA_columns_to_GLstring(
+      data.frame(A1 = "A*02:01/02:05"), A1, take_first_allele = "keep"
+    ),
+    "each alternative with its locus"
+  )
+  expect_equal(
+    HLA_columns_to_GLstring(
+      data.frame(A1 = c("02:01/02:05", "01/02", NA), A2 = "A*03:01"),
+      A1:A2,
+      take_first_allele = "keep"
+    ),
+    c(
+      "HLA-A*02:01/HLA-A*02:05+HLA-A*03:01",
+      "HLA-A*01/HLA-A*02+HLA-A*03:01",
+      "HLA-A*03:01"
+    )
+  )
+})
+
+test_that("keep uses the same named nomenclature keys for lists and single cells", {
+  for (locus in c("DQA", "DPA", "DPB")) {
+    gene <- paste0(locus, "1")
+    df <- setNames(
+      data.frame(
+        list = paste0(gene, "*01:01/", gene, "*01:02"),
+        single = paste0(gene, "*05:01")
+      ),
+      paste0(gene, c("_1", "_2"))
+    )
+    expect_equal(
+      HLA_columns_to_GLstring(
+        df, everything(),
+        nomenclature = setNames("ser", paste0("HLA-", locus)),
+        take_first_allele = "keep"
+      ),
+      HLA_columns_to_GLstring(df, everything(), take_first_allele = "keep")
+    )
+    expect_equal(
+      HLA_columns_to_GLstring(
+        df, everything(),
+        nomenclature = setNames("ser", paste0("HLA-", gene)),
+        take_first_allele = "keep"
+      ),
+      paste0("HLA-", locus, "01:01/HLA-", locus, "01:02+HLA-", locus, "05:01")
+    )
+  }
+})
+
+test_that("keep errors when a DR51/52/53 alternative is forced to molecular", {
+  for (i in seq_along(c("DR51", "DR52", "DR53"))) {
+    broad <- c("DR51", "DR52", "DR53")[i]
+    locus <- c("DRB5", "DRB3", "DRB4")[i]
+    df <- data.frame(DRB345_1 = paste0(broad, "/", locus, "*01:01"))
+    for (override in list("mol", setNames("mol", paste0("HLA-", locus)))) {
+      err <- expect_error(
+        HLA_columns_to_GLstring(
+          df, DRB345_1, nomenclature = override, take_first_allele = "keep"
+        ),
+        "row 1, column .DRB345_1"
+      )
+      expect_match(conditionMessage(err), "nomenclature.*unset")
+    }
+    expect_equal(
+      HLA_columns_to_GLstring(df, DRB345_1, take_first_allele = "keep"),
+      paste0("HLA-", broad, "/HLA-", locus, "*01:01")
+    )
+  }
+  expect_error(
+    HLA_columns_to_GLstring(
+      data.frame(DR1 = "DR52/DR52"), DR1,
+      nomenclature = "mol", take_first_allele = "keep"
+    ),
+    "no molecular allele equivalent"
+  )
+})
+
+test_that("a retained DR broad specificity groups with its single-cell counterpart", {
+  df <- data.frame(
+    DR1 = c("DR52", "DR52/DR52", "DR51", "DR52", "DR52"),
+    DR2 = c("DR52/DR52", "DR52", "DR52/DR52", "DR51", "DR52/DRB3*01:01")
+  )
+  expect_equal(
+    HLA_columns_to_GLstring(df, DR1:DR2, take_first_allele = "keep"),
+    c(
+      "HLA-DR52+HLA-DR52/HLA-DR52",
+      "HLA-DR52/HLA-DR52+HLA-DR52",
+      "HLA-DR51^HLA-DR52/HLA-DR52",
+      "HLA-DR52+HLA-DR51",
+      "HLA-DR52+HLA-DR52/HLA-DRB3*01:01"
+    )
+  )
 })
 
 test_that("keep never emits an XX placeholder inside an ambiguity list", {
   out <- HLA_columns_to_GLstring(
     data.frame(DRB345_1 = "DR52/DRB3*01:01", DRB1_1 = "DRB1*04:01"),
     DRB345_1:DRB1_1,
-    nomenclature = "mol",
     take_first_allele = "keep"
   )
   expect_false(grepl("*XX", out, fixed = TRUE))
@@ -804,7 +883,6 @@ test_that("keep never emits an XX placeholder inside an ambiguity list", {
       DRB1_1 = "DRB1*04:01"
     ),
     DR1:DRB1_1,
-    nomenclature = "mol",
     take_first_allele = "keep"
   )
   expect_length(duplicates, 2L)

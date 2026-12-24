@@ -89,15 +89,24 @@ HLA_validate <- function(data, take_first_allele = TRUE) {
   }
 
   other_gl_input <- !is.na(data_chr) & str_detect(data_chr, "[\\^\\|\\+\\~\\?]")
+  # Supply the original vector index so table callers can report its location.
   if (any(other_gl_input)) {
-    cli_abort("{sum(other_gl_input)} value{?s} passed to {.fn HLA_validate} contain{?s/} GL String delimiters other than {.val /} (e.g. {.val {data_chr[other_gl_input][1]}}). Only allele ambiguity separated by {.val /} can be retained when {.arg take_first_allele} is {.val keep}.")
+    cli_abort(
+      "{sum(other_gl_input)} value{?s} passed to {.fn HLA_validate} contain{?s/} GL String delimiters other than {.val /} (e.g. {.val {data_chr[other_gl_input][1]}}). Only allele ambiguity separated by {.val /} can be retained when {.arg take_first_allele} is {.val keep}.",
+      class = "hla_keep_validation_error",
+      input_index = which(other_gl_input)[1L]
+    )
   }
 
   slash_input <- !is.na(data_chr) & grepl("/", data_chr, fixed = TRUE)
   malformed_slash <- slash_input &
     (startsWith(data_chr, "/") | endsWith(data_chr, "/") | grepl("//", data_chr, fixed = TRUE))
   if (any(malformed_slash)) {
-    cli_abort("Allele-ambiguity value {.val {data_chr[malformed_slash][1]}} contains an empty alternative. Every allele separated by {.val /} must be non-empty.")
+    cli_abort(
+      "Allele-ambiguity value {.val {data_chr[malformed_slash][1]}} contains an empty alternative. Every allele separated by {.val /} must be non-empty.",
+      class = "hla_keep_validation_error",
+      input_index = which(malformed_slash)[1L]
+    )
   }
 
   # The common no-ambiguity path stays identical to the historical vectorised
@@ -124,11 +133,19 @@ HLA_validate <- function(data, take_first_allele = TRUE) {
     (tolower(trimws(data_chr)) == "n/a" | missing_count == part_count)
   partially_valid <- slash_input & valid_count > 0L & valid_count < part_count
   if (any(partially_valid)) {
-    cli_abort("Allele-ambiguity value {.val {data_chr[partially_valid][1]}} contains an invalid alternative. Every allele separated by {.val /} must be valid when {.arg take_first_allele} is {.val keep}.")
+    cli_abort(
+      "Allele-ambiguity value {.val {data_chr[partially_valid][1]}} contains an invalid alternative. Every allele separated by {.val /} must be valid when {.arg take_first_allele} is {.val keep}.",
+      class = "hla_keep_validation_error",
+      input_index = which(partially_valid)[1L]
+    )
   }
   wholly_invalid <- slash_input & valid_count == 0L & !missing_slash
   if (any(wholly_invalid)) {
-    cli_abort("Allele-ambiguity value {.val {data_chr[wholly_invalid][1]}} contains no valid alternatives. Every allele separated by {.val /} must be valid when {.arg take_first_allele} is {.val keep}.")
+    cli_abort(
+      "Allele-ambiguity value {.val {data_chr[wholly_invalid][1]}} contains no valid alternatives. Every allele separated by {.val /} must be valid when {.arg take_first_allele} is {.val keep}.",
+      class = "hla_keep_validation_error",
+      input_index = which(wholly_invalid)[1L]
+    )
   }
 
   # Recognized all-missing slash values (for example "N/A" or "blank/blank")
