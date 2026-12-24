@@ -765,6 +765,57 @@ test_that("keep reports the original row and column for validation errors", {
     ),
     "row 2, column .A1"
   )
+  for (value in c("A*01::02/A*02:01", "A*01:01:01:01:99/A*02:01")) {
+    df <- data.frame(A1 = "A*01:01/A*01:02", A2 = c("A*02:01", value))
+    err <- expect_error(
+      HLA_columns_to_GLstring(df, A1:A2, take_first_allele = "keep"),
+      "row 2, column .A2"
+    )
+    expect_match(conditionMessage(err), "invalid alternative")
+  }
+})
+
+test_that("a named false take_first_allele still rejects ambiguity", {
+  expect_error(
+    HLA_columns_to_GLstring(
+      data.frame(A1 = "A*01:01/A*02:01"), A1, take_first_allele = c(strict = FALSE)
+    ),
+    "GL String delimiters"
+  )
+})
+
+test_that("keep ignores whitespace at ambiguity separators when detecting nomenclature", {
+  expect_identical(
+    HLA_columns_to_GLstring(
+      data.frame(
+        A1 = c("01/02", " 01 / 02 ", "01/\u00a002"),
+        C1 = c("Cw7/*17", "Cw7/ *17", "Cw7/HLA-*17")
+      ),
+      A1:C1, take_first_allele = "keep"
+    ),
+    rep("HLA-A*01/HLA-A*02^HLA-Cw7/HLA-Cw17", 3)
+  )
+})
+
+test_that("keep auto-detects ambiguity using the resolved locus", {
+  for (col in c("DQA1_1", "DPA1_1", "DPB1_1")) {
+    df <- setNames(data.frame(value = "Cw7/Cw17"), col)
+    expect_identical(
+      HLA_columns_to_GLstring(df, everything(), take_first_allele = "keep"),
+      "HLA-Cw7/HLA-Cw17"
+    )
+  }
+  expect_identical(
+    HLA_columns_to_GLstring(data.frame(A1 = "DQA7/DQA8"), A1, take_first_allele = "keep"),
+    "HLA-DQA1*7/HLA-DQA1*8"
+  )
+  df <- data.frame(Bw1 = "B*07:02/B*08:01", B1 = "Bw4/Bw6")
+  for (override in list(NULL, "mol", c("HLA-A" = "ser"))) {
+    expect_identical(
+      HLA_columns_to_GLstring(df, Bw1:B1, nomenclature = override, take_first_allele = "keep"),
+      "HLA-B*07:02/HLA-B*08:01^HLA-Bw4/HLA-Bw6"
+    )
+  }
 })
 
 test_that("keep rejects ambiguous field-level shorthand", {
@@ -851,6 +902,44 @@ test_that("keep errors when a DR51/52/53 alternative is forced to molecular", {
   )
 })
 
+test_that("keep resolves bare DR broad specificities in the grouped DRB345 column", {
+  df <- data.frame(DRB345_1 = c("52/52", "DR52/52"))
+  expect_identical(
+    HLA_columns_to_GLstring(df, DRB345_1, take_first_allele = "keep"),
+    rep("HLA-DR52/HLA-DR52", 2)
+  )
+  for (override in list("mol", c("HLA-DRB3" = "mol"))) {
+    expect_error(
+      HLA_columns_to_GLstring(
+        df, DRB345_1, nomenclature = override, take_first_allele = "keep"
+      ),
+      "row 1, column .DRB345_1.*no molecular allele equivalent"
+    )
+  }
+  expect_identical(
+    HLA_columns_to_GLstring(
+      data.frame(DRB1_1 = "52/52"), DRB1_1, nomenclature = "mol", take_first_allele = "keep"
+    ),
+    "HLA-DRB1*52/HLA-DRB1*52"
+  )
+})
+
+test_that("keep requires a specific locus for alleles in a grouped DRB345 column", {
+  expect_error(
+    HLA_columns_to_GLstring(
+      data.frame(DRB345_1 = "DRB345*01:01/DRB345*01:02"),
+      DRB345_1, take_first_allele = "keep"
+    ),
+    "row 1, column .DRB345_1.*unrecognized HLA locus"
+  )
+  expect_error(
+    HLA_columns_to_GLstring(
+      data.frame(DRB345_1 = "01:01/01:02"), DRB345_1, take_first_allele = "keep"
+    ),
+    "row 1, column .DRB345_1.*specific HLA locus"
+  )
+})
+
 test_that("a retained DR broad specificity groups with its single-cell counterpart", {
   df <- data.frame(
     DR1 = c("DR52", "DR52/DR52", "DR51", "DR52", "DR52"),
@@ -864,6 +953,20 @@ test_that("a retained DR broad specificity groups with its single-cell counterpa
       "HLA-DR51^HLA-DR52/HLA-DR52",
       "HLA-DR52+HLA-DR51",
       "HLA-DR52+HLA-DR52/HLA-DRB3*01:01"
+    )
+  )
+  expect_identical(
+    HLA_columns_to_GLstring(
+      data.frame(
+        DR1 = c("DR52", "DR51", "DR52"),
+        DRB3_1 = c("DRB3*01:01/DRB3*01:02", "DRB3*01:01/DRB3*01:02", "DRB3*01:01")
+      ),
+      DR1:DRB3_1, take_first_allele = "keep"
+    ),
+    c(
+      "HLA-DR52+HLA-DRB3*01:01/HLA-DRB3*01:02",
+      "HLA-DR51^HLA-DRB3*01:01/HLA-DRB3*01:02",
+      "HLA-DR52^HLA-DRB3*01:01"
     )
   )
 })

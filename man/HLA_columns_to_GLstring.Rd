@@ -31,8 +31,9 @@ locus names. Using the example above, the `suffix_to_remove` value will be "Cd".
 per locus. By default (`NULL`) each cell is auto-detected: a value is molecular
 if it contains a colon, starts with a zero, contains a non-leading asterisk, or
 sits in a DQA1/DPA1/DPB1 column (a bare leading asterisk such as `"*17"` is
-treated as serologic). Supply `"mol"` or `"ser"` to force every selected locus
-to that nomenclature, or a named vector to set it per locus, e.g.
+not itself a molecular signal). For retained alternatives this locus rule
+uses each alternative's resolved locus. Supply `"mol"` or `"ser"` to force
+every selected locus to that nomenclature, or a named vector to set it per locus, e.g.
 `c("HLA-Cw" = "ser", "HLA-DRB1" = "mol")`. Keys such as `"HLA-C"` and
 `"HLA-Cw"` are equivalent. Use `"HLA-DQA1"`, `"HLA-DPA1"`, and
 `"HLA-DPB1"` as keys for those loci. Relabeling is structural only:
@@ -47,10 +48,12 @@ for that locus to retain the broad specificity in serologic form.}
 default), a cell containing GL String delimiters (`"^"`, `"|"`, `"+"`,
 `"~"`, `"/"` or `"?"`) is silently reduced to its first allele. If FALSE,
 such cells raise an error. If `"keep"`, `/`-delimited allele ambiguity is
-retained and every allele is cleaned and prefixed independently. Invalid
-alternatives raise an error with the row and column, while duplicate
+retained and every allele is trimmed, cleaned and prefixed independently.
+Invalid alternatives raise an error with the row and column, while duplicate
 alternatives are preserved. A list mixing bare colon-delimited allele
 fields with a digit-only alternative is rejected as ambiguous shorthand.
+A grouped DRB345 column requires alternatives that identify a specific
+locus, such as a DR51/52/53 broad specificity or a written DRB3/4/5 allele.
 Cells containing any other GL String delimiter still raise an error.}
 }
 \value{

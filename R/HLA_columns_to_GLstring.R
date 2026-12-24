@@ -20,8 +20,9 @@
 #' per locus. By default (`NULL`) each cell is auto-detected: a value is molecular
 #' if it contains a colon, starts with a zero, contains a non-leading asterisk, or
 #' sits in a DQA1/DPA1/DPB1 column (a bare leading asterisk such as `"*17"` is
-#' treated as serologic). Supply `"mol"` or `"ser"` to force every selected locus
-#' to that nomenclature, or a named vector to set it per locus, e.g.
+#' not itself a molecular signal). For retained alternatives this locus rule
+#' uses each alternative's resolved locus. Supply `"mol"` or `"ser"` to force
+#' every selected locus to that nomenclature, or a named vector to set it per locus, e.g.
 #' `c("HLA-Cw" = "ser", "HLA-DRB1" = "mol")`. Keys such as `"HLA-C"` and
 #' `"HLA-Cw"` are equivalent. Use `"HLA-DQA1"`, `"HLA-DPA1"`, and
 #' `"HLA-DPB1"` as keys for those loci. Relabeling is structural only:
@@ -35,10 +36,12 @@
 #' default), a cell containing GL String delimiters (`"^"`, `"|"`, `"+"`,
 #' `"~"`, `"/"` or `"?"`) is silently reduced to its first allele. If FALSE,
 #' such cells raise an error. If `"keep"`, `/`-delimited allele ambiguity is
-#' retained and every allele is cleaned and prefixed independently. Invalid
-#' alternatives raise an error with the row and column, while duplicate
+#' retained and every allele is trimmed, cleaned and prefixed independently.
+#' Invalid alternatives raise an error with the row and column, while duplicate
 #' alternatives are preserved. A list mixing bare colon-delimited allele
 #' fields with a digit-only alternative is rejected as ambiguous shorthand.
+#' A grouped DRB345 column requires alternatives that identify a specific
+#' locus, such as a DR51/52/53 broad specificity or a written DRB3/4/5 allele.
 #' Cells containing any other GL String delimiter still raise an error.
 #'
 #' @return A list of GL Strings in the order of the original data frame.
@@ -170,7 +173,7 @@ HLA_columns_to_GLstring <- function(data, HLA_typing_columns, prefix_to_remove =
       "a" = "a", "b" = "b", "bw" = "bw", "c" = "c", "cw" = "cw",
       "dr" = "dr", "drw" = "dr", "drb1" = "drb1",
       "drb3" = "drb3", "drb4" = "drb4", "drb5" = "drb5",
-      "drb345" = "drb345", "1" = "drb1", "3" = "drb3",
+      "1" = "drb1", "3" = "drb3",
       "4" = "drb4", "5" = "drb5",
       "dq" = "dq", "dqw" = "dq", "dqb1" = "dqb1",
       "dqa" = "dqa1", "dqa1" = "dqa1",
@@ -286,34 +289,78 @@ HLA_columns_to_GLstring <- function(data, HLA_typing_columns, prefix_to_remove =
     has_ambiguity <- !is.na(validated_cell) & grepl("/", validated_cell, fixed = TRUE)
 
     if (any(has_ambiguity)) {
-      # Slash-containing all-invalid placeholders validated to NA and must stay
-      # a single missing cell rather than being split into fake alternatives.
-      # Replacing an ordinary empty string also keeps it as one element:
-      # strsplit("") would otherwise return character(0) and misalign all
-      # parallel vectors. Other invalid ordinary values retain their raw text
-      # so keep mode preserves the default nomenclature-detection signals.
-      raw_for_split <- raw
-      empty_value <- !is.na(raw) & !nzchar(raw)
-      slash_placeholder <- !is.na(raw) &
-        grepl("/", raw, fixed = TRUE) &
-        is.na(validated_cell)
-      raw_for_split[empty_value | slash_placeholder] <- NA_character_
-
-      raw_parts <- strsplit(raw_for_split, "/", fixed = TRUE)
-      validated_parts <- strsplit(validated_cell, "/", fixed = TRUE)
-      part_count <- lengths(validated_parts)
+      # Split only real lists. Ordinary values, including empty cells and
+      # missing placeholders, keep their original raw nomenclature signals.
+      raw_parts <- strsplit(raw[has_ambiguity], "/", fixed = TRUE)
+      validated_parts <- strsplit(validated_cell[has_ambiguity], "/", fixed = TRUE)
+      part_count <- rep.int(1L, length(raw))
+      part_count[has_ambiguity] <- lengths(validated_parts)
       cell_idx <- rep.int(cell_idx, part_count)
-      raw <- unlist(raw_parts, use.names = FALSE)
-      validated <- unlist(validated_parts, use.names = FALSE)
+      ambiguity_member <- has_ambiguity[cell_idx]
+      raw <- raw[cell_idx]
+      trimmed_parts <- trimws(unlist(raw_parts, use.names = FALSE), whitespace = "[\\h\\v]")
+      raw[ambiguity_member] <- sub("^HLA-", "", trimmed_parts, ignore.case = TRUE)
+      validated <- validated_cell[cell_idx]
+      validated[ambiguity_member] <- unlist(validated_parts, use.names = FALSE)
       row_idx <- row_idx[cell_idx]
       col_idx <- col_idx[cell_idx]
-      ambiguity_member <- part_count[cell_idx] > 1L
     } else {
       validated <- validated_cell
     }
   }
 
   # --- Per-cell transformations --------------------------------------------
+
+  # Keep mode validated before expansion; default/error modes validate here.
+  if (is.null(validated)) {
+    validated <- HLA_validate(raw, take_first_allele = take_first_allele)
+  }
+
+  effective_locus <- locus_from_name[col_idx]
+  always_molecular <- is_mol_col[col_idx]
+  members <- which(ambiguity_member)
+  if (length(members) > 0L) {
+    # A written locus takes precedence over the source column in a retained
+    # list. Only list members need this lookup. A bare value inherits the
+    # column's locus, including a leading "*" with no locus before it.
+    stripped <- sub("^HLA-", "", validated[members], ignore.case = TRUE)
+    has_star <- grepl("*", stripped, fixed = TRUE)
+    explicit_token <- rep(NA_character_, length(members))
+    explicit_token[has_star] <- sub("\\*.*$", "", stripped[has_star])
+    serologic_token <- !has_star & grepl("^[[:alpha:]]", stripped)
+    explicit_token[serologic_token] <- sub("[^[:alpha:]].*$", "", stripped[serologic_token])
+    has_explicit_token <- !is.na(explicit_token) & nzchar(explicit_token)
+
+    # A digit-only alternative next to a multi-field allele can be shorthand
+    # even when both rely on the column locus (02:01/05). Accept complete bare
+    # alternatives of the same form (02:01/02:05 or 01/02).
+    member_cells <- cell_idx[members]
+    explicit_molecular_cells <- unique(member_cells[has_star & has_explicit_token])
+    bare_members <- which(!has_explicit_token)
+    bare_values <- stripped[bare_members]
+    bare_cells <- member_cells[bare_members]
+    bare_multifield_cells <- unique(bare_cells[grepl(":", bare_values, fixed = TRUE)])
+    ambiguous_shorthand <-
+      (grepl("^[[:digit:]]", bare_values) & bare_cells %in% explicit_molecular_cells) |
+      (grepl("^[[:digit:]]+$", bare_values) & bare_cells %in% bare_multifield_cells)
+    if (any(ambiguous_shorthand)) {
+      bad_member <- members[bare_members[which(ambiguous_shorthand)[1L]]]
+      bad_cell <- cell_idx[bad_member]
+      cli_abort("Allele-ambiguity value {.val {as.vector(allele_mat)[bad_cell]}} at row {row_idx[bad_member]}, column {.val {col2mod[col_idx[bad_member]]}} uses unsupported allele shorthand. Write each alternative with its locus and complete allele fields.")
+    }
+
+    written_loci <- explicit_token[has_explicit_token]
+    normalized_loci <- normalize_locus_alias(written_loci)
+    if (anyNA(normalized_loci)) {
+      bad_locus <- which(is.na(normalized_loci))[1L]
+      bad_member <- members[has_explicit_token][bad_locus]
+      bad_cell <- cell_idx[bad_member]
+      cli_abort("Allele-ambiguity value {.val {as.vector(allele_mat)[bad_cell]}} at row {row_idx[bad_member]}, column {.val {col2mod[col_idx[bad_member]]}} contains the unrecognized HLA locus {.val {written_loci[bad_locus]}}. Every explicit locus in a retained ambiguity list must be recognized.")
+    }
+
+    effective_locus[members[has_explicit_token]] <- resolve_locus(normalized_loci)
+    always_molecular[members] <- effective_locus[members] %in% c("HLA-DQA1", "HLA-DPA1", "HLA-DPB1")
+  }
 
   # DEFAULT (auto-detect) classification, decided from the RAW cell value. A
   # cell is molecular if any of these signals are present:
@@ -323,7 +370,8 @@ HLA_columns_to_GLstring <- function(data, HLA_typing_columns, prefix_to_remove =
   #   3. contains a NON-leading '*' — "<locus>*<fields>" form, e.g. A*01, DRB3*01.
   #                                 Catches low-res molecular like A*01 / B*07 that
   #                                 lack a colon and don't start with 0.
-  #   4. per-column override       — DQA1/DPA1/DPB1 columns are always molecular.
+  #   4. DQA1/DPA1/DPB1           — use the column for ordinary cells and the
+  #                                 resolved locus for retained alternatives.
   #
   # A BARE LEADING '*' (e.g. "*17") is deliberately NOT a molecular signal: a
   # C-locus allele with no serologic equivalent was historically recorded as
@@ -333,7 +381,7 @@ HLA_columns_to_GLstring <- function(data, HLA_typing_columns, prefix_to_remove =
   has_colon        <- !is.na(raw) & grepl(":", raw, fixed = TRUE)
   has_leading_zero <- !is.na(raw) & startsWith(raw, "0")
   has_inner_star   <- !is.na(raw) & grepl("*", raw, fixed = TRUE) & !startsWith(raw, "*")
-  auto_molecular   <- has_colon | has_leading_zero | has_inner_star | is_mol_col[col_idx]
+  auto_molecular   <- has_colon | has_leading_zero | has_inner_star | always_molecular
 
   # Apply any caller-declared `nomenclature` override (per column). Bw is an
   # epitope with no molecular form, so it is never molecular regardless of the
@@ -341,74 +389,12 @@ HLA_columns_to_GLstring <- function(data, HLA_typing_columns, prefix_to_remove =
   nomen_cell <- nomen_col[col_idx]
   force_ser  <- !is.na(nomen_cell) & nomen_cell == "ser"
   force_mol  <- !is.na(nomen_cell) & nomen_cell == "mol"
-  is_bw      <- locus_from_name[col_idx] == "HLA-Bw"
+  is_bw      <- effective_locus == "HLA-Bw"
   molecular_cell <- auto_molecular
   molecular_cell[force_ser] <- FALSE
   molecular_cell[force_mol] <- TRUE
   molecular_cell[is_bw]     <- FALSE
 
-  # Keep mode validated before expansion; default/error modes validate here.
-  if (is.null(validated)) {
-    validated <- HLA_validate(raw, take_first_allele = take_first_allele)
-  }
-
-  # Resolve a written locus before nomenclature and DR processing. Molecular
-  # members use the token before "*"; serologic members use their leading
-  # letters. A bare field (including "*17") has no token and inherits the
-  # source column. Explicit loci affect only actual ambiguity members so keep
-  # mode remains identical to dev for ordinary cells.
-  stripped <- sub("^HLA-", "", validated, ignore.case = TRUE)
-  has_star <- !is.na(stripped) & grepl("*", stripped, fixed = TRUE)
-  explicit_token <- rep(NA_character_, length(stripped))
-  explicit_token[has_star] <- sub("\\*.*$", "", stripped[has_star])
-  serologic_token <- !has_star & !is.na(stripped) & grepl("^[[:alpha:]]", stripped)
-  explicit_token[serologic_token] <- sub("[^[:alpha:]].*$", "", stripped[serologic_token])
-  explicit_token[explicit_token == ""] <- NA_character_
-
-  explicit_locus <- rep("unknown", length(explicit_token))
-  has_explicit_token <- !is.na(explicit_token)
-  normalized_explicit <- normalize_locus_alias(explicit_token[has_explicit_token])
-  known_explicit <- !is.na(normalized_explicit)
-  explicit_positions <- which(has_explicit_token)
-  explicit_locus[explicit_positions[known_explicit]] <- resolve_locus(
-    normalized_explicit[known_explicit]
-  )
-
-  # A digit-only alternative next to a multi-field allele can be shorthand
-  # even when both rely on the column locus (02:01/05). Accept complete bare
-  # alternatives of the same form (02:01/02:05 or 01/02).
-  if (any(ambiguity_member)) {
-    explicit_molecular_cells <- unique(cell_idx[
-      ambiguity_member & has_star & has_explicit_token
-    ])
-    bare_members <- which(ambiguity_member & !has_explicit_token)
-    bare_values <- stripped[bare_members]
-    bare_cells <- cell_idx[bare_members]
-    bare_multifield_cells <- unique(bare_cells[grepl(":", bare_values, fixed = TRUE)])
-    ambiguous_shorthand <-
-      (grepl("^[[:digit:]]", bare_values) & bare_cells %in% explicit_molecular_cells) |
-      (grepl("^[[:digit:]]+$", bare_values) & bare_cells %in% bare_multifield_cells)
-    if (any(ambiguous_shorthand)) {
-      bad_member <- bare_members[which(ambiguous_shorthand)[1L]]
-      bad_cell <- cell_idx[bad_member]
-      cli_abort("Allele-ambiguity value {.val {as.vector(allele_mat)[bad_cell]}} at row {row_idx[bad_member]}, column {.val {col2mod[col_idx[bad_member]]}} uses unsupported allele shorthand. Write each alternative with its locus and complete allele fields.")
-    }
-  }
-
-  unknown_explicit <- ambiguity_member &
-    has_explicit_token &
-    explicit_locus == "unknown"
-  if (any(unknown_explicit)) {
-    bad_member <- which(unknown_explicit)[1L]
-    bad_cell <- cell_idx[bad_member]
-    bad_row <- ((bad_cell - 1L) %% n_rows) + 1L
-    bad_col <- ((bad_cell - 1L) %/% n_rows) + 1L
-    cli_abort("Allele-ambiguity value {.val {as.vector(allele_mat)[bad_cell]}} at row {bad_row}, column {.val {col2mod[bad_col]}} contains the unrecognized HLA locus {.val {explicit_token[bad_member]}}. Every explicit locus in a retained ambiguity list must be recognized.")
-  }
-
-  effective_locus <- locus_from_name[col_idx]
-  use_explicit <- ambiguity_member & explicit_locus != "unknown"
-  effective_locus[use_explicit] <- explicit_locus[use_explicit]
   allele_clean <- HLA_prefix_remove(validated)
 
   # Allele-derived DRB3/4/5 hint, preferred over the column-name locus when
@@ -438,12 +424,18 @@ HLA_columns_to_GLstring <- function(data, HLA_typing_columns, prefix_to_remove =
   # DR locus before rendering: DR51 -> DRB5, DR52 -> DRB3, DR53 -> DRB4. This
   # lets the ordinary nomenclature and grouping logic run once on the resolved
   # locus instead of correcting its output afterward.
-  broad_ambiguity <- ambiguity_member &
-    effective_locus == "HLA-DR" &
-    !is.na(allele_clean) &
-    allele_clean %in% c("51", "52", "53")
   secondary_dr_loci <- c("51" = "HLA-DRB5", "52" = "HLA-DRB3", "53" = "HLA-DRB4")
-  canonical_locus[broad_ambiguity] <- unname(secondary_dr_loci[allele_clean[broad_ambiguity]])
+  broad_members <- members[
+    effective_locus[members] %in% c("HLA-DR", "HLA-DRB345") &
+      allele_clean[members] %in% names(secondary_dr_loci)
+  ]
+  canonical_locus[broad_members] <- unname(secondary_dr_loci[allele_clean[broad_members]])
+  unresolved_members <- members[canonical_locus[members] == "HLA-DRB345"]
+  if (length(unresolved_members) > 0L) {
+    bad_member <- unresolved_members[1L]
+    bad_cell <- cell_idx[bad_member]
+    cli_abort("Allele-ambiguity value {.val {as.vector(allele_mat)[bad_cell]}} at row {row_idx[bad_member]}, column {.val {col2mod[col_idx[bad_member]]}} contains an alternative without a specific HLA locus. Write the DRB3, DRB4 or DRB5 locus for that alternative.")
+  }
 
   # Named overrides follow the resolved member locus, not the source column.
   # Scalar overrides were already applied uniformly above. Reset only actual
@@ -466,7 +458,7 @@ HLA_columns_to_GLstring <- function(data, HLA_typing_columns, prefix_to_remove =
   molecular_cell[canonical_locus == "HLA-Bw"] <- FALSE
 
   # Broad alternatives render serologically once the checks below pass.
-  molecular_cell[broad_ambiguity] <- FALSE
+  molecular_cell[broad_members] <- FALSE
 
   # Preserve dev's single-cell DR51/52/53 behavior.
   ordinary_dr_mol <- !ambiguity_member &
@@ -499,9 +491,9 @@ HLA_columns_to_GLstring <- function(data, HLA_typing_columns, prefix_to_remove =
     }
 
     # A retained broad specificity has no molecular allele-level equivalent.
-    forced_broad <- broad_ambiguity & force_mol
-    if (any(forced_broad)) {
-      bad_member <- which(forced_broad)[1L]
+    forced_broad <- broad_members[force_mol[broad_members]]
+    if (length(forced_broad) > 0L) {
+      bad_member <- forced_broad[1L]
       bad_cell <- cell_idx[bad_member]
       cli_abort("Allele-ambiguity value {.val {as.vector(allele_mat)[bad_cell]}} at row {row_idx[bad_member]}, column {.val {col2mod[col_idx[bad_member]]}} contains a DR51/52/53 broad specificity with no molecular allele equivalent. Leave {.arg nomenclature} unset for {.val {canonical_locus[bad_member]}} to retain it.")
     }
@@ -533,16 +525,17 @@ HLA_columns_to_GLstring <- function(data, HLA_typing_columns, prefix_to_remove =
   keep <- !is.na(allele_clean) & !(placeholder_xx & is_drb345_locus)
 
   # Single serologic DR5x cells in generic DR columns normally share their
-  # legacy group. When the same row has a retained broad specificity at the
+  # legacy group. When the same row has a retained list at the
   # corresponding secondary DR locus, join the single cell to that list.
   grouping_locus <- canonical_locus
-  if (any(broad_ambiguity)) {
+  secondary_members <- members[canonical_locus[members] %in% secondary_dr_loci]
+  if (length(secondary_members) > 0L) {
     single_broad <- which(!ambiguity_member & !molecular_cell &
       effective_locus %in% c("HLA-DR", "HLA-DRB345") &
       allele_clean %in% names(secondary_dr_loci))
     single_locus <- unname(secondary_dr_loci[allele_clean[single_broad]])
     shares_group <- paste(row_idx[single_broad], single_locus, sep = "\x01", recycle0 = TRUE) %in%
-      grp_key[broad_ambiguity]
+      grp_key[secondary_members]
     grouping_locus[single_broad[shares_group]] <- single_locus[shares_group]
     DRB345[single_broad[shares_group]] <- FALSE
   }

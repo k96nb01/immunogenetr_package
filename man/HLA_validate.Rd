@@ -13,7 +13,7 @@ HLA_validate(data, take_first_allele = TRUE)
 default), a value containing GL String delimiters is silently reduced to its
 first allele. If FALSE, such values raise an error. If `"keep"`, every
 member of a `/`-delimited allele-ambiguity list is cleaned and retained;
-other GL String delimiters and partially valid lists raise an error.}
+invalid alternatives and other GL String delimiters raise an error.}
 }
 \value{
 A string with a valid HLA allele or NA if no valid allele was present.
@@ -31,8 +31,9 @@ delimiters ("^", "|", "+", "~", "/" or "?"), only the first allele is retained
 (the historical behavior, controlled by `take_first_allele`); set
 `take_first_allele = FALSE` to treat such values as malformed input and get
 an error instead. Setting `take_first_allele = "keep"` cleans every member
-of a `/`-delimited allele-ambiguity list and retains the list. A partially
-valid list raises an error rather than silently dropping an alternative.
+of a `/`-delimited allele-ambiguity list and retains the list. Surrounding
+whitespace is ignored. A list with an invalid member, including an empty
+molecular field or more than four fields, raises an error.
 }
 \examples{
 HLA_validate("HLA-A2")
