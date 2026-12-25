@@ -15,9 +15,8 @@ HLA_columns_to_GLstring(
 }
 \arguments{
 \item{data}{A data frame with each row including an HLA typing result, with
-individual columns containing a single allele. One allele per cell is the
-function's contract: a cell holding a GL String is reduced to its first
-allele (see `take_first_allele`).}
+individual columns containing a single allele or, when requested, a
+`/`-delimited allele-ambiguity list (see `take_first_allele`).}
 
 \item{HLA_typing_columns}{A list of columns containing the HLA alleles. Tidyselect is supported.}
 
@@ -32,19 +31,31 @@ locus names. Using the example above, the `suffix_to_remove` value will be "Cd".
 per locus. By default (`NULL`) each cell is auto-detected: a value is molecular
 if it contains a colon, starts with a zero, contains a non-leading asterisk, or
 sits in a DQA1/DPA1/DPB1 column (a bare leading asterisk such as `"*17"` is
-treated as serologic). Supply `"mol"` or `"ser"` to force every selected locus
-to that nomenclature, or a named vector to set it per locus, e.g.
-`c("HLA-Cw" = "ser", "HLA-DRB1" = "mol")`. Keys may be given in either the
-molecular or serologic spelling of a locus (`"HLA-C"` and `"HLA-Cw"` are
-equivalent). Relabeling is structural only: `"ser"` strips any asterisk and
-uses the serologic locus name; `"mol"` uses the molecular locus name. No
-cross-nomenclature allele translation is performed.}
+not itself a molecular signal). For retained alternatives this locus rule
+uses each alternative's resolved locus. Supply `"mol"` or `"ser"` to force
+every selected locus to that nomenclature, or a named vector to set it per locus, e.g.
+`c("HLA-Cw" = "ser", "HLA-DRB1" = "mol")`. Keys such as `"HLA-C"` and
+`"HLA-Cw"` are equivalent. Use `"HLA-DQA1"`, `"HLA-DPA1"`, and
+`"HLA-DPB1"` as keys for those loci. Relabeling is structural only:
+`"ser"` strips any asterisk and uses the serologic locus name. `"mol"`
+uses the molecular locus name. No
+cross-nomenclature allele translation is performed. A retained ambiguity
+list containing a DR51/52/53 broad specificity raises an error if molecular
+nomenclature is forced for its resolved locus. Leave `nomenclature` unset
+for that locus to retain the broad specificity in serologic form.}
 
-\item{take_first_allele}{A logical value, passed through to `HLA_validate`
-when each cell is cleaned. If TRUE (the default), a cell containing GL
-String delimiters ("^", "|", "+", "~", "/" or "?") is silently reduced to
-its first allele. If FALSE, such cells raise an error instead, for callers
-that want malformed multi-allele cells caught rather than truncated.}
+\item{take_first_allele}{A logical value or `"keep"`. If TRUE (the
+default), a cell containing GL String delimiters (`"^"`, `"|"`, `"+"`,
+`"~"`, `"/"` or `"?"`) is silently reduced to its first allele. If FALSE,
+such cells raise an error. If `"keep"`, `/`-delimited allele ambiguity is
+retained and every allele is trimmed, cleaned and prefixed independently.
+Invalid alternatives raise an error with the row and column, while duplicate
+alternatives are preserved. A list mixing bare colon-delimited allele
+fields with a single field written as digits and an optional allele
+suffix is rejected as ambiguous shorthand.
+A grouped DRB345 column requires alternatives that identify a specific
+locus, such as a DR51/52/53 broad specificity or a written DRB3/4/5 allele.
+Cells containing any other GL String delimiter still raise an error.}
 }
 \value{
 A list of GL Strings in the order of the original data frame.

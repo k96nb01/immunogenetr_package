@@ -1,5 +1,7 @@
 # immunogenetr (development version)
 
+* `HLA_columns_to_GLstring()` can now retain `/`-delimited allele ambiguity by setting `take_first_allele = "keep"`. Each alternative is trimmed and validated, and its effective locus determines nomenclature. Invalid or incomplete alternatives and ambiguous shorthand raise an error with the row and column. An allele suffix does not make ambiguous shorthand valid. Duplicate alternatives are preserved, and missing placeholders containing `/` remain missing values. Retained DR51/52/53 broad specificities stay serologic by default and raise an error if molecular nomenclature is forced for their resolved locus. `HLA_validate()` accepts the same opt-in mode. Other GL String delimiters remain invalid within an input cell (#45).
+
 * Documentation: `across()` examples now pass functions directly when no extra arguments are needed and use base R anonymous functions otherwise. Internal `across()` and `rename_with()` calls follow the same convention. Function behavior is unchanged (#55).
 
 * Package code, documentation examples, the README, the vignette, and tests now use the base R pipe (`|>`) instead of the magrittr pipe (`%>%`), and the package no longer imports `%>%` from dplyr. The `HLA_columns_to_GLstring` examples pass the working data frame with `pick(everything())` in place of the magrittr `.` placeholder. Function behavior is unchanged (#48).

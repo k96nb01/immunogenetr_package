@@ -9,10 +9,11 @@ HLA_validate(data, take_first_allele = TRUE)
 \arguments{
 \item{data}{A string containing an HLA allele.}
 
-\item{take_first_allele}{A logical value. If TRUE (the default), a value
-containing GL String delimiters is silently reduced to its first allele.
-If FALSE, such values raise an error instead, for callers that want
-malformed multi-allele input caught rather than truncated.}
+\item{take_first_allele}{A logical value or `"keep"`. If TRUE (the
+default), a value containing GL String delimiters is silently reduced to its
+first allele. If FALSE, such values raise an error. If `"keep"`, every
+member of a `/`-delimited allele-ambiguity list is cleaned and retained;
+invalid alternatives and other GL String delimiters raise an error.}
 }
 \value{
 A string with a valid HLA allele or NA if no valid allele was present.
@@ -29,8 +30,10 @@ Each value is expected to hold a single allele. If a value contains GL String
 delimiters ("^", "|", "+", "~", "/" or "?"), only the first allele is retained
 (the historical behavior, controlled by `take_first_allele`); set
 `take_first_allele = FALSE` to treat such values as malformed input and get
-an error instead. Use the GL String functions (e.g. `GLstring_expand_longer`)
-to work with multi-allele values.
+an error instead. Setting `take_first_allele = "keep"` cleans every member
+of a `/`-delimited allele-ambiguity list and retains the list. Surrounding
+whitespace is ignored. A list with an invalid member, including an empty
+molecular field or more than four fields, raises an error.
 }
 \examples{
 HLA_validate("HLA-A2")
