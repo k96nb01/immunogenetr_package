@@ -28,12 +28,13 @@ G or P group designations. Default is FALSE.}
 \item{remove_duplicates}{A logical value indicating whether to remove duplicated
 values from a GL String after truncation. Default is FALSE.}
 
-\item{protect_suffix}{A character vector of WHO expression suffixes (any of
-"N", "L", "S", "C", "A", "Q"). Alleles ending in one of these suffixes
-(in either case) are returned exactly as supplied, at full resolution and with
-their suffix, regardless of `fields` and `keep_suffix`; all other alleles are
-truncated as usual. Because protected alleles keep all of their fields,
-`remove_duplicates` only collapses protected alleles that are identical.
+\item{protect_suffix}{A character vector of WHO expression suffixes, given in
+upper case (any of "N", "L", "S", "C", "A", "Q"). Alleles ending in one of these
+suffixes, written in either case, are returned exactly as supplied, at full
+resolution and with their suffix, regardless of `fields` and `keep_suffix`; all
+other alleles are truncated as usual. Because protected alleles keep all of
+their fields, `remove_duplicates` only collapses protected alleles that are
+identical.
 Default is `character(0)`, which protects nothing.}
 }
 \value{
