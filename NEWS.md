@@ -1,5 +1,7 @@
 # immunogenetr (development version)
 
+* `HLA_truncate` gains a `protect_suffix` argument: alleles ending in one of the listed WHO expression suffixes (N, L, S, C, A, Q) are returned exactly as supplied, at full resolution and with their suffix, while the rest of the GL String is truncated. `HLA_truncate("HLA-A*01:04:01:01N+HLA-A*24:02:01:01", protect_suffix = "N")` returns `"HLA-A*01:04:01:01N+HLA-A*24:02"`. Protection takes precedence over `fields` and `keep_suffix`, and distinct protected alleles are not collapsed by `remove_duplicates`. The default, `character(0)`, protects nothing, so existing calls are unchanged (#53).
+
 * Documentation: `across()` examples now pass functions directly when no extra arguments are needed and use base R anonymous functions otherwise. Internal `across()` and `rename_with()` calls follow the same convention. Function behavior is unchanged (#55).
 
 * Package code, documentation examples, the README, the vignette, and tests now use the base R pipe (`|>`) instead of the magrittr pipe (`%>%`), and the package no longer imports `%>%` from dplyr. The `HLA_columns_to_GLstring` examples pass the working data frame with `pick(everything())` in place of the magrittr `.` placeholder. Function behavior is unchanged (#48).
