@@ -10,7 +10,8 @@
 #' Note: depending on arguments used, this function can output HLA alleles that do not
 #' exist in the IPD-IMGT/HLA database. For example, truncating the allele "DRB4*01:03:01:02N"
 #' to 2 fields would result in "DRB4*01:03N," which does not exist in the IPD-IMGT/HLA database.
-#' Users should take care in setting the parameters for this function.
+#' Users should take care in setting the parameters for this function. To keep such
+#' alleles as reported, list their suffixes in `protect_suffix`.
 #'
 #' @param data A string containing an HLA allele or a GL String.
 #' @param fields An integer specifying the number of fields to retain in the
@@ -21,9 +22,18 @@
 #' G or P group designations. Default is FALSE.
 #' @param remove_duplicates A logical value indicating whether to remove duplicated
 #' values from a GL String after truncation. Default is FALSE.
+#' @param protect_suffix A character vector of WHO expression suffixes, given in
+#' upper case (any of "N", "L", "S", "C", "A", "Q"). Alleles ending in one of these
+#' suffixes, written in either case, are returned exactly as supplied, at full
+#' resolution and with their suffix, regardless of `fields` and `keep_suffix`; all
+#' other alleles are truncated as usual. Because protected alleles keep all of
+#' their fields, `remove_duplicates` only collapses protected alleles that are
+#' identical.
+#' Default is `character(0)`, which protects nothing.
 #'
 #' @return A string with the HLA typing truncated according to
-#' the specified number of fields and optional suffix retention.
+#' the specified number of fields and optional suffix retention. Alleles
+#' protected by `protect_suffix` are returned unchanged.
 #'
 #' @examples
 #'
@@ -44,23 +54,34 @@
 #'   )
 #' )
 #'
+#' # Null alleles can be kept at the resolution they were reported, while the
+#' # rest of the genotype is truncated:
+#' HLA_truncate("HLA-A*01:04:01:01N+HLA-A*24:02:01:01", protect_suffix = "N")
+#'
 #' @export
 #'
 #' @importFrom stringi stri_extract_first_regex stri_split_fixed
 
-HLA_truncate <- function(data, fields = 2, keep_suffix = TRUE, keep_G_P_group = FALSE, remove_duplicates = FALSE) {
+HLA_truncate <- function(data, fields = 2, keep_suffix = TRUE, keep_G_P_group = FALSE, remove_duplicates = FALSE,
+                         protect_suffix = character(0)) {
   # Validate inputs — identical error shape to v1.
   check_gl_string(data, "data")
   check_fields(fields)
   check_logical_flag(keep_suffix, "keep_suffix")
   check_logical_flag(keep_G_P_group, "keep_G_P_group")
   check_logical_flag(remove_duplicates, "remove_duplicates")
+  # Same accepted letters and error wording as GLstring_drop_non_expressed(),
+  # except that an empty vector (protect nothing) is allowed.
+  valid_suffixes <- c("N", "Q", "L", "S", "C", "A")
+  if (!is.character(protect_suffix) || anyNA(protect_suffix) || any(!protect_suffix %in% valid_suffixes)) {
+    cli_abort("{.arg protect_suffix} must be zero or more of {.val {valid_suffixes}}.")
+  }
 
   # Define the per-allele truncator as a local closure so it is always
   # in lexical scope — regardless of whether the file is source()'d
   # into a private env or installed as part of the package namespace.
   # Per-call closure creation is O(1) and negligible.
-  truncate_allele_vec <- function(alleles, fields, keep_suffix, keep_G_P_group) {
+  truncate_allele_vec <- function(alleles, fields, keep_suffix, keep_G_P_group, protect_suffix) {
     n <- length(alleles)
     if (n == 0L) return(character(0))
 
@@ -174,6 +195,15 @@ HLA_truncate <- function(data, fields = 2, keep_suffix = TRUE, keep_G_P_group = 
     gp_part     <- if (keep_G_P_group)  gp     else ""
     rebuilt <- paste0(prefix, gene, star, truncated_codes, suffix_part, gp_part)
 
+    # --- Protected expression variants pass through untouched ------------
+    # An allele whose expression suffix is listed in protect_suffix keeps
+    # its full reported name (fields, suffix and prefix), whatever fields
+    # and keep_suffix say. Matched case-insensitively, as suffix detection is.
+    if (length(protect_suffix) > 0L) {
+      protected <- has_suffix & toupper(suffix) %in% protect_suffix
+      rebuilt[protected] <- vals[protected]
+    }
+
     out[idx] <- rebuilt
     out
   }
@@ -202,7 +232,8 @@ HLA_truncate <- function(data, fields = 2, keep_suffix = TRUE, keep_G_P_group = 
     table$value,
     fields = fields,
     keep_suffix = keep_suffix,
-    keep_G_P_group = keep_G_P_group
+    keep_G_P_group = keep_G_P_group,
+    protect_suffix = protect_suffix
   )
 
   # Reassemble the GL String. ambiguity_table_to_GLstring is now the v2

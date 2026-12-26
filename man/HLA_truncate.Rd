@@ -9,7 +9,8 @@ HLA_truncate(
   fields = 2,
   keep_suffix = TRUE,
   keep_G_P_group = FALSE,
-  remove_duplicates = FALSE
+  remove_duplicates = FALSE,
+  protect_suffix = character(0)
 )
 }
 \arguments{
@@ -26,10 +27,20 @@ G or P group designations. Default is FALSE.}
 
 \item{remove_duplicates}{A logical value indicating whether to remove duplicated
 values from a GL String after truncation. Default is FALSE.}
+
+\item{protect_suffix}{A character vector of WHO expression suffixes, given in
+upper case (any of "N", "L", "S", "C", "A", "Q"). Alleles ending in one of these
+suffixes, written in either case, are returned exactly as supplied, at full
+resolution and with their suffix, regardless of `fields` and `keep_suffix`; all
+other alleles are truncated as usual. Because protected alleles keep all of
+their fields, `remove_duplicates` only collapses protected alleles that are
+identical.
+Default is `character(0)`, which protects nothing.}
 }
 \value{
 A string with the HLA typing truncated according to
-the specified number of fields and optional suffix retention.
+the specified number of fields and optional suffix retention. Alleles
+protected by `protect_suffix` are returned unchanged.
 }
 \description{
 This function truncates HLA typing values in molecular nomenclature
@@ -42,7 +53,8 @@ in a GL String (e.g. "HLA-A*02:01:01:01+HLA-A*68:01:01^HLA-DRB1*01:01:01+HLA-DRB
 Note: depending on arguments used, this function can output HLA alleles that do not
 exist in the IPD-IMGT/HLA database. For example, truncating the allele "DRB4*01:03:01:02N"
 to 2 fields would result in "DRB4*01:03N," which does not exist in the IPD-IMGT/HLA database.
-Users should take care in setting the parameters for this function.
+Users should take care in setting the parameters for this function. To keep such
+alleles as reported, list their suffixes in `protect_suffix`.
 }
 \examples{
 
@@ -62,5 +74,9 @@ Haplotype_frequencies |> mutate(
     )
   )
 )
+
+# Null alleles can be kept at the resolution they were reported, while the
+# rest of the genotype is truncated:
+HLA_truncate("HLA-A*01:04:01:01N+HLA-A*24:02:01:01", protect_suffix = "N")
 
 }
